@@ -52,6 +52,70 @@ void matMulCuda1(float* a, int height_a, float* b, int width_b, int n, float* c)
     int block_size = 256;
     int grid_size = (c_size / block_size) + 1;
     matMulCuda1Aux<<<grid_size,block_size>>>(d_a, height_a, d_b, width_b, n, d_c);
+    CUDA_CHECK(cudaGetLastError());
+    CUDA_CHECK(cudaDeviceSynchronize());
+
+    CUDA_CHECK(cudaMemcpy(c, d_c, sizeof(float) * c_size, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaFree(d_a));
+    CUDA_CHECK(cudaFree(d_b));
+    CUDA_CHECK(cudaFree(d_c));
+}
+
+__global__ void matMulCuda2Sub(float* a, int height_a, float* b, int width_b, int n, float* c, float* sums, int aux_id, int stride) {
+    int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    sums[0] = -2;
+
+    int start = tid * stride;
+    if (start >= n) {
+        return;
+    }
+
+    int a_row = aux_id / width_b;
+    int b_column = aux_id % width_b;
+    
+    sums[tid] = 0.;
+    for (int i = 0; start + i < n && i < stride; i++) {
+        sums[tid] += a[start + i + a_row * n] * b[b_column + (start + i) * width_b];
+    }
+}
+
+__global__ void matMulCuda2Aux(float* a, int height_a, float* b, int width_b, int n, float* c) {
+    int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    
+    if (tid >= height_a * width_b) {
+        return;
+    }
+
+    int stride = std::ceil(n / 32.0);
+    float* sums = (float*)malloc(sizeof(float) * 32);
+
+    matMulCuda2Sub<<<1,32>>>(a, height_a, b, width_b, n, c, sums, tid, stride);
+    
+    c[tid] = 0.;
+    for (int i = 0; i * stride < n; i++) {
+        c[tid] += sums[i];
+    }
+    free(sums);
+}
+
+void matMulCuda2(float* a, int height_a, float* b, int width_b, int n, float* c) {
+    int a_size = height_a * n;
+    int b_size = width_b * n;
+    int c_size = height_a * width_b;
+
+    float* d_a, *d_b, *d_c;
+
+    CUDA_CHECK(cudaMalloc((void**)&d_a, sizeof(float) * a_size));
+    CUDA_CHECK(cudaMalloc((void**)&d_b, sizeof(float) * b_size));
+    CUDA_CHECK(cudaMalloc((void**)&d_c, sizeof(float) * c_size));
+    CUDA_CHECK(cudaMemcpy(d_a, a, sizeof(float) * a_size, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(d_b, b, sizeof(float) * b_size, cudaMemcpyHostToDevice));
+    
+    
+    int block_size = 256;
+    int grid_size = (c_size / block_size) + 1;
+    matMulCuda2Aux<<<grid_size,block_size>>>(d_a, height_a, d_b, width_b, n, d_c);
+    CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());
 
     CUDA_CHECK(cudaMemcpy(c, d_c, sizeof(float) * c_size, cudaMemcpyDeviceToHost));
@@ -159,6 +223,32 @@ void runTest1() {
     std::cout << "Cuda 1 run complete. Took " << duration.count() << " milliseconds." << std::endl;
     
     bool match = true;
+    for (int i = 0; i < m * p; i++) {
+        match = match && (c[i] == cpu[i]);
+        if (!match) {
+            break;
+        }
+    }
+    if (match) {
+        std::cout << "Matches CPU output" << std::endl;
+    } else {
+        std::cout << "ERROR: Does not match CPU output" << std::endl;
+    }
+    
+    std::cout << "Output:" << std::endl;
+    printMatrix(c, m, p);
+    
+    
+
+    start = std::chrono::high_resolution_clock::now();
+    matMulCuda2(a, m, b, p, n, c);
+	
+    end = std::chrono::high_resolution_clock::now();
+	duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+
+    std::cout << "Cuda 2 run complete. Took " << duration.count() << " milliseconds." << std::endl;
+    
+    match = true;
     for (int i = 0; i < m * p; i++) {
         match = match && (c[i] == cpu[i]);
         if (!match) {

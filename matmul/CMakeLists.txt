@@ -19,6 +19,8 @@ add_executable(cudaMatmul matmul.cu)
 
 target_compile_options(cudaMatmul PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda>)
 
+set_target_properties(cudaMatmul PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+
 target_compile_features(cudaMatmul PRIVATE cxx_std_17 cuda_std_17)
 
 include(InstallSamples)
