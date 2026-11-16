@@ -5,6 +5,19 @@
 
 #define ERROR_THRESHOLD 0.0001f
 
+#define CUDA_CHECK(expr_to_check) do {            \
+    cudaError_t result  = expr_to_check;          \
+    if(result != cudaSuccess)                     \
+    {                                             \
+        fprintf(stderr,                           \
+                "CUDA Runtime Error: %s:%i:%d = %s\n", \
+                __FILE__,                         \
+                __LINE__,                         \
+                result,\
+                cudaGetErrorString(result));      \
+    }                                             \
+} while(0)
+
 __global__ void matMulCuda1Aux(float* a, int height_a, float* b, int width_b, int n, float* c) {
     int tid = blockIdx.x * blockDim.x + threadIdx.x;
     
@@ -29,22 +42,22 @@ void matMulCuda1(float* a, int height_a, float* b, int width_b, int n, float* c)
 
     float* d_a, *d_b, *d_c;
 
-    cudaMalloc((void**)&d_a, sizeof(float) * a_size);
-    cudaMalloc((void**)&d_b, sizeof(float) * b_size);
-    cudaMalloc((void**)&d_c, sizeof(float) * c_size);
-    cudaMemcpy(d_a, a, sizeof(float) * a_size, cudaMemcpyHostToDevice);
-    cudaMemcpy(d_b, b, sizeof(float) * b_size, cudaMemcpyHostToDevice);
+    CUDA_CHECK(cudaMalloc((void**)&d_a, sizeof(float) * a_size));
+    CUDA_CHECK(cudaMalloc((void**)&d_b, sizeof(float) * b_size));
+    CUDA_CHECK(cudaMalloc((void**)&d_c, sizeof(float) * c_size));
+    CUDA_CHECK(cudaMemcpy(d_a, a, sizeof(float) * a_size, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(d_b, b, sizeof(float) * b_size, cudaMemcpyHostToDevice));
     
     
     int block_size = 256;
     int grid_size = (c_size / block_size) + 1;
-    matMulCuda1Aux << <grid_size, block_size >> > (d_a, height_a, d_b, width_b, n, d_c);
-    cudaDeviceSynchronize();
+    matMulCuda1Aux<<<grid_size,block_size>>>(d_a, height_a, d_b, width_b, n, d_c);
+    CUDA_CHECK(cudaDeviceSynchronize());
 
-    cudaMemcpy(c, d_c, sizeof(float) * c_size, cudaMemcpyDeviceToHost);
-    cudaFree(d_a);
-    cudaFree(d_b);
-    cudaFree(d_c);
+    CUDA_CHECK(cudaMemcpy(c, d_c, sizeof(float) * c_size, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaFree(d_a));
+    CUDA_CHECK(cudaFree(d_b));
+    CUDA_CHECK(cudaFree(d_c));
 }
 
 void matMulCPUAux(float* a, float* b, float* c, int m, int p, int n, int tid) {
