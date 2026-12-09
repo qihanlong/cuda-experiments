@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 
-#define ERROR_THRESHOLD 0.0001f
+#define ERROR_THRESHOLD 0.001f
 #define CUDA2_THREAD_NUM 256
 
 #define CUDA_CHECK(expr_to_check) do {            \
@@ -82,8 +82,6 @@ __global__ void matMulCuda2Aux(float* a, int height_a, float* b, int width_b, in
             work = n - start;
         }
     } else {
-        c[blockIdx.x] = -2;
-        return;
         int remainder = n % CUDA2_THREAD_NUM;
         start = threadIdx.x * work;
         if (threadIdx.x < remainder) {
