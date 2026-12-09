@@ -82,6 +82,8 @@ __global__ void matMulCuda2Aux(float* a, int height_a, float* b, int width_b, in
             work = n - start;
         }
     } else {
+        c[blockIdx.x] = -2;
+        return;
         int remainder = n % CUDA2_THREAD_NUM;
         start = threadIdx.x * work;
         if (threadIdx.x < remainder) {
@@ -93,15 +95,17 @@ __global__ void matMulCuda2Aux(float* a, int height_a, float* b, int width_b, in
     }
     
     shared_data[threadIdx.x] = 0;
-    for (int i = 0; i < work; i++) {
-        shared_data[threadIdx.x] += a[start + i + a_row * n] * b[b_column + (start + i) * width_b];
+    if (start >= 0) {
+        for (int i = 0; i < work; i++) {
+            shared_data[threadIdx.x] += a[start + i + a_row * n] * b[b_column + (start + i) * width_b];
+        }
     }
     
     __syncthreads();
     if (threadIdx.x == 0) {
         c[blockIdx.x] = 0;
         for (int i = 0; i < CUDA2_THREAD_NUM; i++) {
-            c[blockIdx.x] = shared_data[i];
+            c[blockIdx.x] += shared_data[i];
         }
     }
 }
