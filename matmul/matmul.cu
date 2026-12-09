@@ -61,41 +61,48 @@ void matMulCuda1(float* a, int height_a, float* b, int width_b, int n, float* c)
     CUDA_CHECK(cudaFree(d_c));
 }
 
-__global__ void matMulCuda2Sub(float* a, int height_a, float* b, int width_b, int n, float* c, float* sums, int aux_id, int stride) {
-    int tid = blockIdx.x * blockDim.x + threadIdx.x;
-    sums[0] = -2;
-
-    int start = tid * stride;
-    if (start >= n) {
-        return;
-    }
-
-    int a_row = aux_id / width_b;
-    int b_column = aux_id % width_b;
-    
-    sums[tid] = 0.;
-    for (int i = 0; start + i < n && i < stride; i++) {
-        sums[tid] += a[start + i + a_row * n] * b[b_column + (start + i) * width_b];
-    }
-}
-
 __global__ void matMulCuda2Aux(float* a, int height_a, float* b, int width_b, int n, float* c) {
-    int tid = blockIdx.x * blockDim.x + threadIdx.x;
-    
-    if (tid >= height_a * width_b) {
+    if (blockIdx.x >= height_a * width_b) {
         return;
     }
 
-    int stride = std::ceil(n / 32.0);
-    float* sums = (float*)malloc(sizeof(float) * 32);
-
-    matMulCuda2Sub<<<1,32>>>(a, height_a, b, width_b, n, c, sums, tid, stride);
+    int a_row = blockIdx.x / width_b;
+    int b_column = blockIdx.x % width_b;
     
-    c[tid] = 0.;
-    for (int i = 0; i * stride < n; i++) {
-        c[tid] += sums[i];
+    __shared__ float shared_data[256];
+    int work = n / 256;
+    int start = -1;
+    if (work <= 4) {
+        work = 4;
+        start = 4 * threadIdx.x;
+        if (start >= n) {
+            start = -1;
+        } else if (start + work >= n) {
+            work = n - start;
+        }
+    } else {
+        int remainder = n % 256;
+        start = threadIdx.x * work;
+        if (threadIdx.x < remainder) {
+            start += threadIdx.x;
+            work += 1;
+        } else {
+            start += remainder;
+        }
     }
-    free(sums);
+    
+    shared_data[threadIdx.x] = 0;
+    for (int i = 0; i < work; i++) {
+        shared_data[threadIdx.x] += a[start + i + a_row * n] * b[b_column + (start + i) * width_b];
+    }
+    
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        c[blockIdx.x] = 0;
+        for (int i = 0; i < 256; i++) {
+            c[blockIdx.x] = shared_data[i];
+        }
+    }
 }
 
 void matMulCuda2(float* a, int height_a, float* b, int width_b, int n, float* c) {
@@ -111,10 +118,10 @@ void matMulCuda2(float* a, int height_a, float* b, int width_b, int n, float* c)
     CUDA_CHECK(cudaMemcpy(d_a, a, sizeof(float) * a_size, cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(d_b, b, sizeof(float) * b_size, cudaMemcpyHostToDevice));
     
-    
+    // int stride = 32;
+    // int threads = std::ceil(n * 1.0 / stride);
     int block_size = 256;
-    int grid_size = (c_size / block_size) + 1;
-    matMulCuda2Aux<<<grid_size,block_size>>>(d_a, height_a, d_b, width_b, n, d_c);
+    matMulCuda2Aux<<<c_size,block_size>>>(d_a, height_a, d_b, width_b, n, d_c);
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());
 
