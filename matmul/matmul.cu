@@ -4,6 +4,7 @@
 #include <iostream>
 
 #define ERROR_THRESHOLD 0.0001f
+#define CUDA2_THREAD_NUM 256
 
 #define CUDA_CHECK(expr_to_check) do {            \
     cudaError_t result  = expr_to_check;          \
@@ -69,8 +70,8 @@ __global__ void matMulCuda2Aux(float* a, int height_a, float* b, int width_b, in
     int a_row = blockIdx.x / width_b;
     int b_column = blockIdx.x % width_b;
     
-    __shared__ float shared_data[256];
-    int work = n / 256;
+    __shared__ float shared_data[CUDA2_THREAD_NUM];
+    int work = n / CUDA2_THREAD_NUM;
     int start = -1;
     if (work <= 4) {
         work = 4;
@@ -81,7 +82,7 @@ __global__ void matMulCuda2Aux(float* a, int height_a, float* b, int width_b, in
             work = n - start;
         }
     } else {
-        int remainder = n % 256;
+        int remainder = n % CUDA2_THREAD_NUM;
         start = threadIdx.x * work;
         if (threadIdx.x < remainder) {
             start += threadIdx.x;
@@ -99,7 +100,7 @@ __global__ void matMulCuda2Aux(float* a, int height_a, float* b, int width_b, in
     __syncthreads();
     if (threadIdx.x == 0) {
         c[blockIdx.x] = 0;
-        for (int i = 0; i < 256; i++) {
+        for (int i = 0; i < CUDA2_THREAD_NUM; i++) {
             c[blockIdx.x] = shared_data[i];
         }
     }
@@ -120,7 +121,7 @@ void matMulCuda2(float* a, int height_a, float* b, int width_b, int n, float* c)
     
     // int stride = 32;
     // int threads = std::ceil(n * 1.0 / stride);
-    int block_size = 256;
+    int block_size = CUDA2_THREAD_NUM;
     matMulCuda2Aux<<<c_size,block_size>>>(d_a, height_a, d_b, width_b, n, d_c);
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());
@@ -346,10 +347,32 @@ void runTest2() {
         std::cout << "Matches CPU output" << std::endl;
     } else {
         std::cout << "ERROR: Does not match CPU output" << std::endl;
+        std::cout << "Output:" << std::endl;
+        printMatrix(c, m, p);
     }
     
-    std::cout << "Output:" << std::endl;
-    printMatrix(c, m, p);
+    start = std::chrono::high_resolution_clock::now();
+    matMulCuda2(a, m, b, p, n, c);
+	
+    end = std::chrono::high_resolution_clock::now();
+	duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+
+    std::cout << "Cuda 2 run complete. Took " << duration.count() << " milliseconds." << std::endl;
+    
+    match = true;
+    for (int i = 0; i < m * p; i++) {
+        match = match && (c[i] == cpu[i]);
+        if (!match) {
+            break;
+        }
+    }
+    if (match) {
+        std::cout << "Matches CPU output" << std::endl;
+    } else {
+        std::cout << "ERROR: Does not match CPU output" << std::endl;
+        std::cout << "Output:" << std::endl;
+        printMatrix(c, m, p);
+    }
     
     free(a);
     free(b);
@@ -423,6 +446,31 @@ void runTest3() {
         std::cout << "ERROR: Does not match CPU output. First error found at index " << index << std::endl;
         std::cout << "CPU got " << cpu[index] << " vs Cuda: " << c[index] << std::endl;
     }
+       
+    
+    start = std::chrono::high_resolution_clock::now();
+    matMulCuda2(a, m, b, p, n, c);
+	
+    end = std::chrono::high_resolution_clock::now();
+	duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+
+    std::cout << "Cuda 2 run complete. Took " << duration.count() << " milliseconds." << std::endl;
+    
+    match = true;
+    index = -1;
+    for (int i = 0; i < m * p; i++) {
+        match = match && (std::abs(c[i] - cpu[i]) < ERROR_THRESHOLD);
+        if (!match) {
+            index = i;
+            break;
+        }
+    }
+    if (match) {
+        std::cout << "Matches CPU output" << std::endl;
+    } else {
+        std::cout << "ERROR: Does not match CPU output. First error found at index " << index << std::endl;
+        std::cout << "CPU got " << cpu[index] << " vs Cuda: " << c[index] << std::endl;
+    }
     
     free(a);
     free(b);
@@ -478,6 +526,31 @@ void runTest4() {
         std::cout << "ERROR: Does not match CPU output. First error found at index " << index << std::endl;
         std::cout << "CPU got " << cpu[index] << " vs Cuda: " << c[index] << std::endl;
     }
+       
+    
+    start = std::chrono::high_resolution_clock::now();
+    matMulCuda2(a, m, b, p, n, c);
+	
+    end = std::chrono::high_resolution_clock::now();
+	duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+
+    std::cout << "Cuda 2 run complete. Took " << duration.count() << " milliseconds." << std::endl;
+    
+    match = true;
+    index = -1;
+    for (int i = 0; i < m * p; i++) {
+        match = match && (std::abs(c[i] - cpu[i]) < ERROR_THRESHOLD);
+        if (!match) {
+            index = i;
+            break;
+        }
+    }
+    if (match) {
+        std::cout << "Matches CPU output" << std::endl;
+    } else {
+        std::cout << "ERROR: Does not match CPU output. First error found at index " << index << std::endl;
+        std::cout << "CPU got " << cpu[index] << " vs Cuda: " << c[index] << std::endl;
+    }
     
     free(a);
     free(b);
@@ -520,6 +593,31 @@ void runTest5() {
     
     bool match = true;
     int index = -1;
+    for (int i = 0; i < m * p; i++) {
+        match = match && (std::abs(c[i] - cpu[i]) < ERROR_THRESHOLD);
+        if (!match) {
+            index = i;
+            break;
+        }
+    }
+    if (match) {
+        std::cout << "Matches CPU output" << std::endl;
+    } else {
+        std::cout << "ERROR: Does not match CPU output. First error found at index " << index << std::endl;
+        std::cout << "CPU got " << cpu[index] << " vs Cuda: " << c[index] << std::endl;
+    }
+       
+    
+    start = std::chrono::high_resolution_clock::now();
+    matMulCuda2(a, m, b, p, n, c);
+	
+    end = std::chrono::high_resolution_clock::now();
+	duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+
+    std::cout << "Cuda 2 run complete. Took " << duration.count() << " milliseconds." << std::endl;
+    
+    match = true;
+    index = -1;
     for (int i = 0; i < m * p; i++) {
         match = match && (std::abs(c[i] - cpu[i]) < ERROR_THRESHOLD);
         if (!match) {
