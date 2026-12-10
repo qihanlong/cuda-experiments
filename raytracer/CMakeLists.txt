@@ -16,6 +16,7 @@ set(EXTERNAL_INSTALL_LOCATION ${CMAKE_CURRENT_SOURCE_DIR}/../external)
 ExternalProject_Add(googletest
     GIT_REPOSITORY https://github.com/google/googletest
     CMAKE_ARGS -DCMAKE_INSTALL_PREFIX=${EXTERNAL_INSTALL_LOCATION}
+    GIT_TAG "origin/main"
 )
 
 include_directories(${EXTERNAL_INSTALL_LOCATION}/include)
@@ -31,7 +32,7 @@ include_directories(../cuda-samples/Common)
 
 add_executable(ObjTest obj_reader_test.cpp)
 add_dependencies(ObjTest googletest)
-target_link_libraries(ObjTest gtest gtest_main pthread)
+target_link_libraries(ObjTest gtest gtest_main)
 
 add_executable(rayTraceTest raytest.cu)
 
